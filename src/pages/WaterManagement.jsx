@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Droplets,
   Plus,
+  Pencil,
   RefreshCw,
   Search,
   ShoppingBag,
@@ -40,6 +41,16 @@ const emptySale = {
   custom_jerrycan_liters: '',
   quantity: '',
   unit_price: '',
+  payment_method: 'cash',
+  reference_number: '',
+  notes: '',
+}
+
+const emptyMeteredLorryForm = {
+  sale_date: today(),
+  lorry_sale_point: '',
+  opening_reading: '',
+  closing_reading: '',
   payment_method: 'cash',
   reference_number: '',
   notes: '',
@@ -168,6 +179,22 @@ export default function WaterManagement({ user }) {
   const [customerStatusFilter, setCustomerStatusFilter] = useState('active')
   const [search, setSearch] = useState('')
   const [saleForm, setSaleForm] = useState(emptySale)
+  const [meteredLorryForm, setMeteredLorryForm] = useState(emptyMeteredLorryForm)
+  const [showMeteredLorryForm, setShowMeteredLorryForm] = useState(false)
+  const [savingMeteredLorry, setSavingMeteredLorry] = useState(false)
+  const [editingLorrySale, setEditingLorrySale] = useState(null)
+  const [lorryEditForm, setLorryEditForm] = useState({
+    sale_date: '',
+    lorry_sale_point: 'A',
+  })
+  const [savingLorryEdit, setSavingLorryEdit] = useState(false)
+  const [editingShopSale, setEditingShopSale] = useState(null)
+  const [shopEditForm, setShopEditForm] = useState({
+    sale_date: '',
+    opening_reading: '',
+    closing_reading: '',
+  })
+  const [savingShopEdit, setSavingShopEdit] = useState(false)
   const [customerForm, setCustomerForm] = useState(emptyCustomer)
   const [editingCustomer, setEditingCustomer] = useState(null)
   const [showSaleForm, setShowSaleForm] = useState(false)
@@ -186,6 +213,30 @@ export default function WaterManagement({ user }) {
   const [consumptionStart, setConsumptionStart] = useState(today())
   const [consumptionEnd, setConsumptionEnd] = useState(today())
   const [loadingConsumption, setLoadingConsumption] = useState(false)
+
+  const meteredLorryConsumption = useMemo(() => {
+    const opening = Number(meteredLorryForm.opening_reading)
+    const closing = Number(meteredLorryForm.closing_reading)
+
+    if (
+      meteredLorryForm.opening_reading === '' ||
+      meteredLorryForm.closing_reading === '' ||
+      !Number.isFinite(opening) ||
+      !Number.isFinite(closing) ||
+      opening < 0 ||
+      closing <= opening
+    ) {
+      return { cubicMetres: 0, litres: 0, charge: 0 }
+    }
+
+    const cubicMetres = closing - opening
+
+    return {
+      cubicMetres,
+      litres: cubicMetres * 1000,
+      charge: Number((cubicMetres * 100).toFixed(2)),
+    }
+  }, [meteredLorryForm.opening_reading, meteredLorryForm.closing_reading])
 
   const isOwner = user?.role === 'owner'
   const isLorry = saleForm.sale_type === 'lorry'
@@ -496,10 +547,10 @@ export default function WaterManagement({ user }) {
     event.preventDefault()
     setNotice(null)
 
-    if (isLorry && !saleForm.sale_date) {
+    if (!saleForm.sale_date) {
       setNotice({
         type: 'error',
-        message: 'Select the date of the lorry sale.',
+        message: 'Select the recording date.',
       })
       return
     }
@@ -578,8 +629,9 @@ export default function WaterManagement({ user }) {
         notes: saleForm.notes.trim() || null,
       }
 
+      payload.sale_date = `${saleForm.sale_date}T00:00:00`
+
       if (isLorry) {
-        payload.sale_date = `${saleForm.sale_date}T00:00:00`
         payload.lorry_sale_point = saleForm.lorry_sale_point
         payload.opening_reading = saleForm.opening_reading
         payload.closing_reading = saleForm.closing_reading
@@ -605,6 +657,211 @@ export default function WaterManagement({ user }) {
       setNotice({ type: 'error', message: error.message })
     } finally {
       setSaving(false)
+    }
+  }
+
+  async function handleMeteredLorrySubmit(event) {
+    event.preventDefault()
+    setNotice(null)
+
+    const { opening_reading, closing_reading, lorry_sale_point, sale_date } =
+      meteredLorryForm
+
+    const opening = Number(opening_reading)
+    const closing = Number(closing_reading)
+
+    if (!sale_date) {
+      setNotice({ type: 'error', message: 'Select the date of the lorry water record.' })
+      return
+    }
+
+    if (!['A', 'B'].includes(lorry_sale_point)) {
+      setNotice({ type: 'error', message: 'Select Point A or Point B.' })
+      return
+    }
+
+    if (
+      opening_reading === '' ||
+      closing_reading === '' ||
+      !Number.isFinite(opening) ||
+      !Number.isFinite(closing) ||
+      opening < 0 ||
+      closing <= opening
+    ) {
+      setNotice({
+        type: 'error',
+        message: 'Enter valid meter readings. The closing reading must be greater than the opening reading.',
+      })
+      return
+    }
+
+    setSavingMeteredLorry(true)
+
+    try {
+      const payload = {
+        sale_type: 'lorry',
+        lorry_pricing_method: 'metered',
+        lorry_sale_point,
+        sale_date: `${sale_date}T00:00:00`,
+        opening_reading,
+        closing_reading,
+        payment_method: meteredLorryForm.payment_method,
+        reference_number: meteredLorryForm.reference_number.trim() || null,
+        notes: meteredLorryForm.notes.trim() || null,
+      }
+
+      const response = await apiRequest('/water-sales', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      })
+
+      setNotice({
+        type: 'success',
+        message: `${response.message} Receipt: ${response.data.sale_number}. Consumption: ${formatQuantity(response.data.quantity)} m³. Total: ${formatMoney(response.data.total_amount)}.`,
+      })
+
+      setMeteredLorryForm({
+        ...emptyMeteredLorryForm,
+        sale_date: today(),
+      })
+      setShowMeteredLorryForm(false)
+      await Promise.all([loadSales(), loadSummary()])
+    } catch (error) {
+      setNotice({ type: 'error', message: error.message })
+    } finally {
+      setSavingMeteredLorry(false)
+    }
+  }
+
+  function openMeteredLorryForm() {
+    setNotice(null)
+    setMeteredLorryForm({
+      ...emptyMeteredLorryForm,
+      sale_date: today(),
+    })
+    setShowMeteredLorryForm(true)
+  }
+
+  function openLorryEditForm(sale) {
+    setNotice(null)
+    setEditingLorrySale(sale)
+    setLorryEditForm({
+      sale_date: sale.sale_date ? sale.sale_date.slice(0, 10) : '',
+      lorry_sale_point: sale.lorry_sale_point || 'A',
+    })
+  }
+
+  async function handleLorryEditSubmit(event) {
+    event.preventDefault()
+    setNotice(null)
+
+    if (!editingLorrySale) return
+
+    if (!lorryEditForm.sale_date) {
+      setNotice({ type: 'error', message: 'Please select a sale date.' })
+      return
+    }
+
+    if (!['A', 'B'].includes(lorryEditForm.lorry_sale_point)) {
+      setNotice({ type: 'error', message: 'Please select Point A or Point B.' })
+      return
+    }
+
+    setSavingLorryEdit(true)
+
+    try {
+      const response = await apiRequest(`/water-sales/${editingLorrySale.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          sale_date: `${lorryEditForm.sale_date}T00:00:00`,
+          lorry_sale_point: lorryEditForm.lorry_sale_point,
+        }),
+      })
+
+      setEditingLorrySale(null)
+      setNotice({
+        type: 'success',
+        message: response.message || 'Lorry water record updated successfully.',
+      })
+
+      await Promise.all([loadSales(), loadSummary()])
+    } catch (error) {
+      setNotice({
+        type: 'error',
+        message: error.message || 'Unable to update the lorry water record.',
+      })
+    } finally {
+      setSavingLorryEdit(false)
+    }
+  }
+
+  function openShopEditForm(sale) {
+    setNotice(null)
+    setEditingShopSale(sale)
+    setShopEditForm({
+      sale_date: sale.sale_date ? sale.sale_date.slice(0, 10) : '',
+      opening_reading:
+        sale.opening_reading != null ? String(sale.opening_reading) : '',
+      closing_reading:
+        sale.closing_reading != null ? String(sale.closing_reading) : '',
+    })
+  }
+
+  async function handleShopEditSubmit(event) {
+    event.preventDefault()
+    setNotice(null)
+
+    if (!editingShopSale) return
+
+    if (!shopEditForm.sale_date) {
+      setNotice({ type: 'error', message: 'Please select a sale date.' })
+      return
+    }
+
+    const opening = Number(shopEditForm.opening_reading)
+    const closing = Number(shopEditForm.closing_reading)
+
+    if (
+      shopEditForm.opening_reading === '' ||
+      shopEditForm.closing_reading === '' ||
+      !Number.isFinite(opening) ||
+      !Number.isFinite(closing) ||
+      opening < 0 ||
+      closing <= opening
+    ) {
+      setNotice({
+        type: 'error',
+        message: 'Enter valid readings. Closing reading must be greater than opening reading.',
+      })
+      return
+    }
+
+    setSavingShopEdit(true)
+
+    try {
+      const response = await apiRequest(`/water-sales/${editingShopSale.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          sale_date: `${shopEditForm.sale_date}T00:00:00`,
+          opening_reading: shopEditForm.opening_reading,
+          closing_reading: shopEditForm.closing_reading,
+        }),
+      })
+
+      setEditingShopSale(null)
+      setNotice({
+        type: 'success',
+        message: response.message || 'Jerrycan water record updated successfully.',
+      })
+
+      await Promise.all([loadSales(), loadSummary()])
+    } catch (error) {
+      setNotice({
+        type: 'error',
+        message: error.message || 'Unable to update the jerrycan water record.',
+      })
+    } finally {
+      setSavingShopEdit(false)
     }
   }
 
@@ -736,6 +993,15 @@ export default function WaterManagement({ user }) {
           >
             <Plus size={18} />
             {tab === 'customers' ? 'Add customer' : 'Record water sale'}
+          </button>
+        )}
+        {tab === 'sales' && (
+          <button
+            type="button"
+            onClick={openMeteredLorryForm}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-blue-200 bg-white px-4 py-3 text-sm font-semibold text-blue-700 shadow-sm transition hover:bg-blue-50"
+          >
+            Record Lorry Meter Reading
           </button>
         )}
       </div>
@@ -1262,6 +1528,7 @@ export default function WaterManagement({ user }) {
                     <th className="px-5 py-4 font-semibold">Unit price</th>
                     <th className="px-5 py-4 font-semibold">Payment</th>
                     <th className="px-5 py-4 text-right font-semibold">Total</th>
+                    <th className="px-5 py-4 text-center font-semibold">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -1278,7 +1545,7 @@ export default function WaterManagement({ user }) {
                         )}
                       </td>
                       <td className="whitespace-nowrap px-5 py-4 text-slate-600">
-                        {formatDate(sale.created_at || sale.sale_date)}
+                        {formatDate(sale.sale_date || sale.created_at)}
                       </td>
                       <td className="px-5 py-4">
                         <span
@@ -1340,6 +1607,28 @@ export default function WaterManagement({ user }) {
                       </td>
                       <td className="whitespace-nowrap px-5 py-4 text-right font-semibold text-slate-900">
                         {formatMoney(sale.total_amount)}
+                      </td>
+                      <td className="px-5 py-4 text-center">
+                        {sale.sale_type === 'lorry' && (
+                          <button
+                            type="button"
+                            onClick={() => openLorryEditForm(sale)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                          >
+                            <Pencil size={14} />
+                            Edit
+                          </button>
+                        )}
+                        {sale.sale_type === 'shop' && (
+                          <button
+                            type="button"
+                            onClick={() => openShopEditForm(sale)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                          >
+                            <Pencil size={14} />
+                            Edit
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -1548,8 +1837,10 @@ export default function WaterManagement({ user }) {
               </Field>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                {isLorry && (
-                <Field label="Sale date" required>
+                <Field
+                  label={isLorry ? "Sale date" : "Recording date"}
+                  required
+                >
                   <input
                     type="date"
                     value={saleForm.sale_date || ''}
@@ -1563,13 +1854,6 @@ export default function WaterManagement({ user }) {
                     required
                   />
                 </Field>
-                )}
-
-                {!isLorry && (
-                  <div className="rounded-xl border border-blue-100 bg-blue-50 p-3 text-sm text-blue-800">
-                    Recording date and time will be generated automatically using the server timestamp.
-                  </div>
-                )}
 
                 <Field label="Customer name" hint="Optional for walk-in sales">
                   <input
@@ -1833,6 +2117,394 @@ export default function WaterManagement({ user }) {
                 >
                   {saving && <LoaderCircle size={17} className="animate-spin" />}
                   {saving ? 'Saving sale...' : 'Save sale'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {showMeteredLorryForm && (
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/50 p-3 backdrop-blur-sm sm:items-start sm:p-6">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="metered-lorry-dialog-title"
+            className="my-4 w-full max-w-2xl rounded-2xl bg-white shadow-2xl"
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-slate-100 p-5">
+              <div>
+                <h2 id="metered-lorry-dialog-title" className="text-lg font-bold text-slate-900">
+                  Record Lorry Water Meter Reading
+                </h2>
+                <p className="mt-1 text-sm text-slate-500">
+                  Record consumption and calculate the charge from the meter readings.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowMeteredLorryForm(false)}
+                className="rounded-xl p-2 text-slate-500 hover:bg-slate-100"
+                aria-label="Close lorry meter reading form"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <form onSubmit={handleMeteredLorrySubmit} className="space-y-5 p-5">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Field label="Recording date" required>
+                  <input
+                    type="date"
+                    required
+                    value={meteredLorryForm.sale_date}
+                    onChange={(event) => setMeteredLorryForm((current) => ({
+                      ...current,
+                      sale_date: event.target.value,
+                    }))}
+                    className={inputClass}
+                  />
+                </Field>
+
+                <Field label="Water point" required>
+                  <select
+                    required
+                    value={meteredLorryForm.lorry_sale_point}
+                    onChange={(event) => setMeteredLorryForm((current) => ({
+                      ...current,
+                      lorry_sale_point: event.target.value,
+                    }))}
+                    className={inputClass}
+                  >
+                    <option value="">Select water point</option>
+                    <option value="A">Point A</option>
+                    <option value="B">Point B</option>
+                  </select>
+                </Field>
+
+                <Field label="Opening meter reading (m³)" required>
+                  <input
+                    type="number"
+                    required
+                    min="0"
+                    step="0.001"
+                    inputMode="decimal"
+                    placeholder="e.g. 12.500"
+                    value={meteredLorryForm.opening_reading}
+                    onChange={(event) => setMeteredLorryForm((current) => ({
+                      ...current,
+                      opening_reading: event.target.value,
+                    }))}
+                    className={inputClass}
+                  />
+                </Field>
+
+                <Field label="Closing meter reading (m³)" required>
+                  <input
+                    type="number"
+                    required
+                    min="0"
+                    step="0.001"
+                    inputMode="decimal"
+                    placeholder="e.g. 17.500"
+                    value={meteredLorryForm.closing_reading}
+                    onChange={(event) => setMeteredLorryForm((current) => ({
+                      ...current,
+                      closing_reading: event.target.value,
+                    }))}
+                    className={inputClass}
+                  />
+                </Field>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                <h3 className="text-sm font-semibold text-slate-800">Calculated consumption</h3>
+                <div className="mt-3 grid grid-cols-2 gap-3">
+                  <div>
+                    <p className="text-xs text-slate-500">Cubic metres</p>
+                    <p className="mt-1 text-xl font-bold text-slate-900">
+                      {formatQuantity(meteredLorryConsumption.cubicMetres)} m³
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-slate-500">Litres</p>
+                    <p className="mt-1 text-xl font-bold text-slate-900">
+                      {formatQuantity(meteredLorryConsumption.litres)} L
+                    </p>
+                  </div>
+                </div>
+                {meteredLorryForm.opening_reading !== '' &&
+                  meteredLorryForm.closing_reading !== '' &&
+                  Number(meteredLorryForm.closing_reading) <= Number(meteredLorryForm.opening_reading) && (
+                    <p className="mt-3 text-xs text-red-600">
+                      The closing reading must be greater than the opening reading.
+                    </p>
+                  )}
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Field label="Payment method" required>
+                  <select
+                    required
+                    value={meteredLorryForm.payment_method}
+                    onChange={(event) => setMeteredLorryForm((current) => ({
+                      ...current,
+                      payment_method: event.target.value,
+                    }))}
+                    className={inputClass}
+                  >
+                    {PAYMENT_METHODS.map((method) => (
+                      <option key={method.value} value={method.value}>
+                        {method.label}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+
+                <Field label="Payment reference" hint="Optional; for example, an M-Pesa transaction code.">
+                  <input
+                    type="text"
+                    value={meteredLorryForm.reference_number}
+                    onChange={(event) => setMeteredLorryForm((current) => ({
+                      ...current,
+                      reference_number: event.target.value,
+                    }))}
+                    className={inputClass}
+                    placeholder="Enter payment reference"
+                  />
+                </Field>
+              </div>
+
+              <Field label="Notes" hint="Optional">
+                <textarea
+                  rows={2}
+                  value={meteredLorryForm.notes}
+                  onChange={(event) => setMeteredLorryForm((current) => ({
+                    ...current,
+                    notes: event.target.value,
+                  }))}
+                  className={inputClass}
+                  placeholder="Additional information"
+                />
+              </Field>
+
+              <div className="rounded-xl border border-blue-200 bg-blue-50 p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-semibold text-blue-900">Total lorry water charge</p>
+                    <p className="mt-1 text-xs text-blue-700">
+                      KSh 100 per m³ (KSh 0.10 per litre)
+                    </p>
+                  </div>
+                  <p className="text-xl font-bold text-blue-900">
+                    {formatMoney(meteredLorryConsumption.charge)}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-col-reverse gap-3 border-t border-slate-100 pt-4 sm:flex-row sm:justify-end">
+                <button
+                  type="button"
+                  onClick={() => setShowMeteredLorryForm(false)}
+                  disabled={savingMeteredLorry}
+                  className="rounded-xl border border-slate-200 px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingMeteredLorry || meteredLorryConsumption.cubicMetres <= 0}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {savingMeteredLorry && <LoaderCircle size={17} className="animate-spin" />}
+                  {savingMeteredLorry ? 'Saving...' : 'Save Lorry Water Record'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {editingLorrySale && (
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/50 p-3 backdrop-blur-sm sm:items-center sm:p-6">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="lorry-edit-dialog-title"
+            className="my-4 w-full max-w-lg rounded-2xl bg-white shadow-2xl"
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-slate-100 p-5">
+              <div>
+                <h2 id="lorry-edit-dialog-title" className="font-bold text-slate-900">
+                  Edit Lorry Water Record
+                </h2>
+                <p className="mt-1 text-sm text-slate-500">
+                  Update the sale date and water point.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingLorrySale(null)}
+                disabled={savingLorryEdit}
+                className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
+                aria-label="Close"
+              >
+                <X size={19} />
+              </button>
+            </div>
+
+            <form onSubmit={handleLorryEditSubmit} className="space-y-5 p-5">
+              <Field label="Sale Date">
+                <input
+                  type="date"
+                  required
+                  value={lorryEditForm.sale_date}
+                  onChange={(event) =>
+                    setLorryEditForm((previous) => ({
+                      ...previous,
+                      sale_date: event.target.value,
+                    }))
+                  }
+                  className={inputClass}
+                />
+              </Field>
+
+              <Field label="Water Sale Point">
+                <select
+                  required
+                  value={lorryEditForm.lorry_sale_point}
+                  onChange={(event) =>
+                    setLorryEditForm((previous) => ({
+                      ...previous,
+                      lorry_sale_point: event.target.value,
+                    }))
+                  }
+                  className={inputClass}
+                >
+                  <option value="A">Point A</option>
+                  <option value="B">Point B</option>
+                </select>
+              </Field>
+
+              <div className="flex justify-end gap-3 border-t border-slate-100 pt-4">
+                <button
+                  type="button"
+                  onClick={() => setEditingLorrySale(null)}
+                  disabled={savingLorryEdit}
+                  className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingLorryEdit}
+                  className="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                >
+                  {savingLorryEdit ? 'Saving...' : 'Save Changes'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {editingShopSale && (
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/50 p-3 backdrop-blur-sm sm:items-center sm:p-6">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="shop-edit-dialog-title"
+            className="my-4 w-full max-w-lg rounded-2xl bg-white shadow-2xl"
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-slate-100 p-5">
+              <div>
+                <h2 id="shop-edit-dialog-title" className="font-bold text-slate-900">
+                  Edit Jerrycan Water Record
+                </h2>
+                <p className="mt-1 text-sm text-slate-500">
+                  Update the sale date and meter readings. Quantity and total will be recalculated.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingShopSale(null)}
+                disabled={savingShopEdit}
+                className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
+                aria-label="Close"
+              >
+                <X size={19} />
+              </button>
+            </div>
+
+            <form onSubmit={handleShopEditSubmit} className="space-y-5 p-5">
+              <Field label="Sale Date">
+                <input
+                  type="date"
+                  required
+                  value={shopEditForm.sale_date}
+                  onChange={(event) =>
+                    setShopEditForm((previous) => ({
+                      ...previous,
+                      sale_date: event.target.value,
+                    }))
+                  }
+                  className={inputClass}
+                />
+              </Field>
+
+              <Field label="Opening Meter Reading (m³)">
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  required
+                  value={shopEditForm.opening_reading}
+                  onChange={(event) =>
+                    setShopEditForm((previous) => ({
+                      ...previous,
+                      opening_reading: event.target.value,
+                    }))
+                  }
+                  className={inputClass}
+                />
+              </Field>
+
+              <Field label="Closing Meter Reading (m³)">
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  required
+                  value={shopEditForm.closing_reading}
+                  onChange={(event) =>
+                    setShopEditForm((previous) => ({
+                      ...previous,
+                      closing_reading: event.target.value,
+                    }))
+                  }
+                  className={inputClass}
+                />
+              </Field>
+
+              <div className="rounded-xl bg-slate-50 p-3 text-sm text-slate-600">
+                Quantity and total amount will be calculated automatically using the existing rate.
+              </div>
+
+              <div className="flex justify-end gap-3 border-t border-slate-100 pt-4">
+                <button
+                  type="button"
+                  onClick={() => setEditingShopSale(null)}
+                  disabled={savingShopEdit}
+                  className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingShopEdit}
+                  className="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                >
+                  {savingShopEdit ? 'Saving...' : 'Save Changes'}
                 </button>
               </div>
             </form>
