@@ -188,6 +188,7 @@ export default function WaterManagement({ user }) {
     lorry_sale_point: 'A',
   })
   const [savingLorryEdit, setSavingLorryEdit] = useState(false)
+  const [deletingSaleId, setDeletingSaleId] = useState(null)
   const [editingShopSale, setEditingShopSale] = useState(null)
   const [shopEditForm, setShopEditForm] = useState({
     sale_date: '',
@@ -792,6 +793,38 @@ export default function WaterManagement({ user }) {
       })
     } finally {
       setSavingLorryEdit(false)
+    }
+  }
+
+  async function deleteLorrySale(sale) {
+    if (!isOwner || sale.sale_type !== 'lorry') return
+
+    const confirmed = window.confirm(
+      `Delete lorry sale ${sale.sale_number} dated ${formatDate(sale.sale_date || sale.created_at)} for ${formatMoney(sale.total_amount)}? This action cannot be undone.`,
+    )
+    if (!confirmed) return
+
+    setNotice(null)
+    setDeletingSaleId(sale.id)
+
+    try {
+      const response = await apiRequest(`/water-sales/${sale.id}`, {
+        method: 'DELETE',
+      })
+
+      setNotice({
+        type: 'success',
+        message: response.message || 'Lorry water record deleted successfully.',
+      })
+
+      await Promise.all([loadSales(), loadSummary()])
+    } catch (error) {
+      setNotice({
+        type: 'error',
+        message: error.message || 'Unable to delete the lorry water record.',
+      })
+    } finally {
+      setDeletingSaleId(null)
     }
   }
 
@@ -1617,6 +1650,16 @@ export default function WaterManagement({ user }) {
                           >
                             <Pencil size={14} />
                             Edit
+                          </button>
+                        )}
+                        {sale.sale_type === 'lorry' && isOwner && (
+                          <button
+                            type="button"
+                            onClick={() => deleteLorrySale(sale)}
+                            disabled={deletingSaleId === sale.id}
+                            className="ml-2 inline-flex items-center gap-1.5 rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                          >
+                            {deletingSaleId === sale.id ? 'Deleting...' : 'Delete'}
                           </button>
                         )}
                         {sale.sale_type === 'shop' && (
