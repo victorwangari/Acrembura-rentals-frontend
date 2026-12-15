@@ -24,21 +24,15 @@ const PAYMENT_METHODS = [
 ];
 
 const EXPENSE_CATEGORIES = [
-  'Rent',
-  'Water Supply',
-  'Electricity',
-  'Internet',
-  'Repairs & Maintenance',
-  'Salaries & Wages',
+  'Electricity bill',
   'Transport',
-  'Fuel',
-  'Cleaning',
-  'Office Supplies',
-  'Equipment',
-  'Licences & Permits',
-  'Marketing',
-  'Security',
-  'Other',
+  'M-Pesa / transaction charges',
+  'Repairs and maintenance',
+  'Internet',
+  'Airtime',
+  'Staff wages',
+  'Licences and permits',
+  'Other expenses',
 ];
 
 const today = () => {
@@ -52,7 +46,7 @@ const today = () => {
 const emptyForm = {
   property_id: '',
   expense_type: '',
-  category: 'Water Supply',
+  category: 'Other expenses',
   description: '',
   amount: '',
   expense_date: today(),
@@ -878,16 +872,20 @@ export default function Expenses({ user }) {
                   >
                     Category <span className="text-rose-500">*</span>
                   </label>
-                  <input
+                  <select
                     id="expense-category"
-                    type="text"
                     required
                     value={form.category}
                     onChange={(event) => updateForm('category', event.target.value)}
-                    placeholder="e.g. Electricity, Water Supply, Internet"
-                    autoComplete="off"
                     className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
-                  />
+                  >
+                    <option value="">Select an expense category</option>
+                    {EXPENSE_CATEGORIES.map((category) => (
+                      <option key={category} value={category}>
+                        {category}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 <div>
