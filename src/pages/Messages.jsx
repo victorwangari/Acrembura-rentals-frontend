@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
   Mail,
+  Copy,
   RefreshCw,
   Search,
   CheckCircle2,
@@ -58,6 +59,7 @@ export default function Messages() {
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
   const [selectedMessage, setSelectedMessage] = useState(null)
+  const [copyFeedback, setCopyFeedback] = useState('')
 
   const loadMessages = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true)
@@ -105,6 +107,22 @@ export default function Messages() {
   function handleStatusChange(event) {
     setPage(1)
     setStatus(event.target.value)
+  }
+
+  async function handleCopyMessage() {
+    const content = selectedMessage?.text_content
+
+    if (typeof content !== 'string' || !content.trim()) {
+      setCopyFeedback('Original message content is unavailable.')
+      return
+    }
+
+    try {
+      await navigator.clipboard.writeText(content)
+      setCopyFeedback('Message copied successfully.')
+    } catch {
+      setCopyFeedback('Unable to copy. Check your browser clipboard permissions.')
+    }
   }
 
   const acceptedCount = messages.filter(
@@ -414,6 +432,42 @@ export default function Messages() {
                     {selectedMessage.payment_id ?? '—'}
                   </p>
                 </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 p-4">
+                <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                  <div>
+                    <p className="text-sm font-semibold text-slate-800">
+                      Generated message
+                    </p>
+                    <p className="mt-1 text-xs text-slate-500">
+                      This is the original plain-text content stored for this email attempt.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCopyMessage}
+                    disabled={!selectedMessage.text_content?.trim()}
+                    className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+                  >
+                    <Copy size={15} />
+                    Copy message
+                  </button>
+                </div>
+                {selectedMessage.text_content ? (
+                  <pre className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-slate-50 p-3 text-sm text-slate-700">
+                    {selectedMessage.text_content}
+                  </pre>
+                ) : (
+                  <p className="mt-3 rounded-lg bg-slate-50 p-3 text-sm text-slate-500">
+                    Original content is unavailable for this historical message.
+                  </p>
+                )}
+                {copyFeedback && (
+                  <p role="status" className="mt-2 text-xs text-slate-600">
+                    {copyFeedback}
+                  </p>
+                )}
               </div>
 
               {selectedMessage.error_message && (

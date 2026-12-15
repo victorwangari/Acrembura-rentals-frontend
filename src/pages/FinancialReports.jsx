@@ -628,12 +628,12 @@ export default function FinancialReports() {
                     Shop Operations
                   </h2>
                   <p className="mt-1 text-sm text-slate-500">
-                    Jerrican/shop sales and lorry sales, less shop expenses.
+                    Jerrican sales and lorry sales, less shop expenses.
                   </p>
                 </div>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                   <SimpleReportCard
-                    label="Shop and lorry sales"
+                    label="Jerrican and lorry sales(shop)"
                     value={currency(consolidatedMetrics.shopSales)}
                   />
                   <SimpleReportCard
@@ -974,12 +974,12 @@ export default function FinancialReports() {
               {shopReport && (
                 <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                   {[
-                    ['Shop / jerrican sales', shopReport.shop_sales],
+                    ['jerrican sales', shopReport.shop_sales],
                     ['Lorry sales', shopReport.lorry_sales],
                     ['Total sales', shopReport.total_sales],
                     ['Shop expenses', shopReport.expenses],
                     ['Net shop income', shopReport.net_income],
-                    ['Shop transactions', shopReport.shop_sale_count],
+                    ['Jerrican transactions', shopReport.shop_sale_count],
                     ['Lorry transactions', shopReport.lorry_sale_count],
                   ].map(([label, value]) => (
                     <SimpleReportCard key={label} label={label} value={
