@@ -10,6 +10,7 @@ import {
   Building2,
   Users,
   Droplets,
+  ClipboardList,
   FileText,
   CreditCard,
   Receipt,
@@ -48,6 +49,7 @@ import Login from './pages/Login';
 import PropertiesUnits from './pages/PropertiesUnits';
 import Tenants from './pages/Tenants';
 import WaterManagement from './pages/WaterManagement';
+import ManualSalesSummary from './pages/ManualSalesSummary';
 import BillingInvoices from './pages/BillingInvoices';
 import Payments from './pages/Payments';
 import Expenses from './pages/Expenses';
@@ -62,6 +64,7 @@ const navigation = [
   { label: 'Properties & Units', icon: Building2 },
   { label: 'Tenants', icon: Users },
   { label: 'Water Management', icon: Droplets },
+  { label: 'Manual Sales Summary', icon: ClipboardList },
   { label: 'Billing & Invoices', icon: FileText },
   { label: 'Payments', icon: CreditCard },
   { label: 'Expenses', icon: Receipt },
@@ -1334,6 +1337,8 @@ function DashboardLayout() {
             <Tenants />
           ) : activePage === 'Water Management' ? (
             <WaterManagement user={user} />
+          ) : activePage === 'Manual Sales Summary' ? (
+            <ManualSalesSummary user={user} />
           ) : activePage === 'Billing & Invoices' ? (
             <BillingInvoices user={user} openCreateRequest={invoiceCreateRequest} />
           ) : activePage === 'Payments' ? (
